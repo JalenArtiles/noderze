@@ -40,6 +40,7 @@ def get_db() -> Iterator[Session]:
 
 def init_db() -> None:
     from . import models  # noqa: F401  (register tables)
+    from .services import badges  # noqa: F401  (notes closed postings on tracked applications)
 
     Base.metadata.create_all(engine)
     add_missing_columns()

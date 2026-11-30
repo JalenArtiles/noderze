@@ -26,6 +26,12 @@ export default function Board() {
     setKind(asked && KINDS.some(([k]) => k === asked) ? asked : remembered("noderze.apps.kind", "all"));
     setDrafts(remembered("noderze.apps.drafts", "0") === "1");
   }, []);
+  // Once the board has loaded, clear the red count on Applications in the sidebar.
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded) return;
+    api("/api/seen/applications", { body: {} }).then((c) => window.dispatchEvent(new CustomEvent("noderze:counts", { detail: c }))).catch(() => {});
+  }, [loaded]);
   const pick = (k: string) => { setKind(k); remember("noderze.apps.kind", k); };
   const toggleDrafts = (v: boolean) => { setDrafts(v); remember("noderze.apps.drafts", v ? "1" : "0"); };
   async function move(id: number, stage: string) { await api(`/api/applications/${id}`, { method: "PATCH", body: { stage } }); reload(); }

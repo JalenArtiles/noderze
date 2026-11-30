@@ -416,6 +416,14 @@ class QuestionAnswer(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
+class PageSeen(Base):
+    """When you last opened a page, for the red "new" counts in the sidebar."""
+
+    __tablename__ = "page_seen"
+    page: Mapped[str] = mapped_column(String(50), primary_key=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class EmailReply(Base):
     """An email from a company you applied to. Only emails that match one of your applications are kept."""
 

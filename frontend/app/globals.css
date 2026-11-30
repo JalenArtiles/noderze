@@ -432,7 +432,8 @@ details.more-info[open] > summary { margin-bottom: .8rem; }
 .replies .li.unread { background: var(--hover); }
 .replies .li.unread .title::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--maroon); margin-right: .45rem; vertical-align: middle; }
 .replies .snippet { margin-top: .3rem; color: var(--muted); font-size: .88rem; line-height: 1.45; }
-.nav .link .badge { margin-left: auto; background: var(--maroon); color: #fff; border-radius: 999px; font-size: .7rem; font-weight: 700; padding: .05rem .45rem; min-width: 1.3rem; text-align: center; }
+/* The red "new" count: a fixed notification red in every theme, so it always reads as "look here". */
+.nav .link .badge { margin-left: auto; background: #e5484d; color: #fff; border-radius: 999px; font-size: .7rem; font-weight: 800; line-height: 1.3rem; height: 1.3rem; padding: 0 .4rem; min-width: 1.3rem; text-align: center; box-shadow: 0 0 0 2px var(--surface); flex-shrink: 0; }
 
 /* Internship details, read from the posting */
 .idetails .dfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .8rem 1.2rem; }

@@ -178,6 +178,21 @@ def _sales_track_v2(db) -> None:
     _sales_track(db)
 
 
+def _residency_and_dates(db) -> None:
+    """Internships are re-checked for where you have to live ("Be located in New England") and for date ranges that
+    are mostly summer ("May 17 - August 4"). Applications' red count starts from now, not from every old email."""
+    from .models import PageSeen
+    from .services.intern_jobs import FAMILY, evaluate_job, write_report
+    from .util import now
+    data = get_profile(db).data or {}
+    for job in list(db.scalars(select(Job).where(Job.family == FAMILY))):
+        evaluate_job(db, job, prof_data=data)
+    if db.get(PageSeen, "applications") is None:
+        db.add(PageSeen(page="applications", seen_at=now()))
+    db.commit()
+    write_report(db)
+
+
 # rescore_v3_2: enterprise/strategic AE roles, foreign postings and state-limited remote roles left the entry list.
 STEPS = [("alerts_baseline_v1", _baseline_alerts), ("available_start_v1", _start_month), ("rescore_v3_1", _rescore),
          ("rescore_v3_2", _rescore), ("generic_notes_v1", _clear_generic_notes),
@@ -186,7 +201,8 @@ STEPS = [("alerts_baseline_v1", _baseline_alerts), ("available_start_v1", _start
          ("cover_letters_v2", _rewrite_cover_letters), ("next_action_v2", _next_action_v2),
          ("replies_refilter_v1", _refilter_replies), ("intern_verify_v1", _intern_details),
          ("logos_v1", _logos), ("intern_verify_v2", _verify_again), ("sales_track_v1", _sales_track),
-         ("sales_track_v2", _sales_track_v2), ("sales_search_v1", _search_soon)]
+         ("sales_track_v2", _sales_track_v2), ("sales_search_v1", _search_soon),
+         ("intern_residency_v1", _residency_and_dates)]
 
 
 def apply_profile_updates(db) -> int:

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Alert, Company, Evidence, Job, Person, ResumeVersion, SearchRun
-from ..services import prep, replies
+from ..services import badges, prep, replies
 from ..services import resume as R
 from ..services import writing as W
 from ..services.classify import parse_location, sales_level
@@ -160,9 +160,19 @@ def updates(since: str | None = None, db: Session = Depends(get_db)):
             "unseen_interns": intern_new,
             "unseen_replies": len(replies.unseen(db)),
             "outreach_to_send": _outreach_to_send(db),
+            "new_by_page": badges.counts(db),
             "alerts": [{"id": a.id, "message": a.message, "job_id": a.job_id} for a in alerts],
             "last_run": {"kind": last.kind, "finished_at": last.finished_at.isoformat() if last.finished_at else None,
                          "status": last.status} if last else None}
+
+
+@router.post("/seen/{page}")
+def page_seen(page: str, db: Session = Depends(get_db)):
+    """Opening a page clears its red count in the sidebar."""
+    if page not in badges.PAGES:
+        raise HTTPException(404, "Not found")
+    badges.mark_seen(db, page)
+    return badges.counts(db)
 
 
 @router.post("/linkedin/connections")

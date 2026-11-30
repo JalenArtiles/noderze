@@ -19,7 +19,11 @@ export default function Nav() {
     window.addEventListener("noderze:counts", on);
     return () => window.removeEventListener("noderze:counts", on);
   }, []);
-  const badge: Record<string, number> = { "/replies": counts.replies || 0, "/outreach": counts.outreach || 0 };
+  // Red counts: what Noderze found or changed on its own since you last opened the page.
+  const badge: Record<string, number> = {
+    "/internships": counts.internships || 0, "/sales-internships": counts["sales-internships"] || 0,
+    "/applications": counts.applications || 0, "/replies": counts.replies || 0, "/outreach": counts.outreach || 0,
+  };
   return (
     <nav className="nav" aria-label="Main">
       <Link href="/" className="brand"><img src="/icon-192.png" alt="" /><div><b>Noderze</b><span>Your route to Sales Engineering</span></div></Link>
@@ -27,7 +31,7 @@ export default function Nav() {
         <div key={g}><div className="group">{g}</div>
           {links.map(([href, l, Icon]) => (
             <Link key={href} href={href} className={`link ${(href === "/" ? path === "/" : path.startsWith(href)) ? "active" : ""}`}><Icon aria-hidden />{l}
-              {badge[href] > 0 && <span className="badge" aria-label={`${badge[href]} new`}>{badge[href]}</span>}</Link>))}
+              {badge[href] > 0 && <span className="badge" aria-label={`${badge[href]} new`}>{badge[href] > 99 ? "99+" : badge[href]}</span>}</Link>))}
         </div>))}
     </nav>
   );

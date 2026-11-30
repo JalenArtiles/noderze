@@ -59,6 +59,13 @@ export function InternBoard({ program }: { program: Program }) {
     if (p.get("new") === "1") setFresh(true);
     if (p.get("track")) setTrack(p.get("track") || "");
   }, []);
+  // Once the list (with its "new" tags) has loaded, clear this page's red count in the sidebar.
+  const page = program === "sales" ? "sales-internships" : "internships";
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded) return;
+    api(`/api/seen/${page}`, { body: {} }).then((c) => window.dispatchEvent(new CustomEvent("noderze:counts", { detail: c }))).catch(() => {});
+  }, [loaded, page]);
   const items: any[] = data?.items || [];
   const filtered = useMemo(() => items.filter((j) => {
     const it = j.intern || {};

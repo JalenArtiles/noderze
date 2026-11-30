@@ -7,7 +7,9 @@ What qualifies (the rules Jalen set):
 - Hours: 10 to 30 a week. Full time, or a required range above 30, filters it out. Hours not listed is a warning.
 - Dates: has to overlap January to May 2027. Summer-only or fall-only filters it out. Not listed is a warning.
 - Where: remote (open to someone in Arizona), or onsite or hybrid in the Phoenix area. Tucson and anywhere
-  else are filtered out.
+  else are filtered out. The whole posting is read for where you have to live: "Remote" plus "Be located in New
+  England, or be willing to relocate there" is filtered out, and so is a list of states that leaves out Arizona.
+- Dates: a range that is mostly after May ("May 17 - August 4") is a summer internship.
 Everything in the first half of this file is a pure function over posting text, unit tested, no network.
 """
 from __future__ import annotations
@@ -510,6 +512,10 @@ def _date_range(blob: str, start: date, end: date) -> Term | None:
             return Term("spring", f"Runs {span}", ev)
         if hi < start + timedelta(days=14):
             return Term("fall", f"Runs {span}, before spring", ev)
+        # "May 17 - August 4": it starts a couple of weeks before the semester ends, but it's a summer internship.
+        overlap = (min(hi, end) - max(lo, start)).days
+        if overlap < 35 and lo >= date(start.year, 4, 1):
+            return Term("summer" if lo.month in (4, 5, 6, 7) else "later", f"Runs {span}, mostly after spring", ev)
     return None
 
 
@@ -663,6 +669,101 @@ def where_of(location_text: str | None, description: str = "", title: str = "", 
     return Where("unknown", "Location not listed")
 
 
+# ----------------------------------------------------------------------------- who can apply (residency)
+
+# A "Remote" location can still come with "Be located in New England, or be willing to relocate there". These are
+# read from the posting text; willing to relocate doesn't count, because the rule is remote or the Phoenix area.
+REGIONS = {
+    "new england": {"CT", "ME", "MA", "NH", "RI", "VT"},
+    "northeast": {"CT", "ME", "MA", "NH", "RI", "VT", "NY", "NJ", "PA"},
+    "mid-atlantic": {"NY", "NJ", "PA", "DE", "MD", "DC", "VA"},
+    "tri-state": {"NY", "NJ", "CT"}, "dmv": {"DC", "MD", "VA"},
+    "washington dc metro": {"DC", "MD", "VA"}, "washington, dc metro": {"DC", "MD", "VA"},
+    "east coast": {"ME", "NH", "MA", "RI", "CT", "NY", "NJ", "DE", "MD", "DC", "VA", "NC", "SC", "GA", "FL"},
+    "southeast": {"VA", "NC", "SC", "GA", "FL", "AL", "MS", "TN", "KY"},
+    "midwest": {"OH", "IN", "IL", "MI", "WI", "MN", "IA", "MO", "KS", "NE", "SD", "ND"},
+    "pacific northwest": {"WA", "OR", "ID"}, "west coast": {"WA", "OR", "CA"},
+    "bay area": {"CA"}, "southern california": {"CA"}, "texas": {"TX"},
+    "southwest": {"AZ", "NM", "NV", "UT", "TX"}, "mountain west": {"AZ", "CO", "UT", "NV", "NM", "ID", "MT", "WY"},
+    "great lakes": {"IL", "IN", "MI", "MN", "OH", "PA", "WI", "NY"},
+}
+_WHO = (r"(?:candidates?|applicants?|interns?|you|students?|individuals?|the (?:successful )?(?:candidate|intern))")
+_RESIDE = re.compile(
+    r"(?:^|[\n.;:•\-*]\s*|\bmust\s+|\bshould\s+|\bneed to\s+|\brequired to\s+|\bwill need to\s+|\b" + _WHO +
+    r"\s+(?:must|should|will)\s+)(?:be\s+)?(?:currently\s+)?(?:physically\s+)?"
+    r"(?:located|based|residing|living|reside|live|domiciled)\s+(?:in|within|near)\s+(?:the\s+)?([^.;\n]{3,160})"
+    r"|\b(?:open|available|limited|restricted)\s+(?:only\s+)?to\s+(?:candidates?|applicants?|residents?|students?|"
+    r"individuals?|those)\s+(?:who\s+(?:live|reside)|(?:currently\s+)?(?:located|living|residing|based))\s+(?:in|within)\s+"
+    r"(?:the\s+)?([^.;\n]{3,160})"
+    r"|\bmust\s+be\s+(?:a\s+)?residents?\s+of\s+(?:the\s+)?([^.;\n]{3,160})"
+    r"|\b(?:only\s+)?(?:considering|accepting|hiring)\s+(?:candidates?|applicants?)\s+(?:located|based|living|residing)\s+"
+    r"(?:in|within)\s+(?:the\s+)?([^.;\n]{3,160})", re.I | re.M)
+_EXCLUDED = re.compile(r"not (?:available|open|eligible) (?:to|for) (?:candidates?|applicants?|residents?|individuals?|"
+                       r"those)\s+(?:who\s+(?:live|reside)|living|located|residing|based)\s+in\s+(?:the\s+)?"
+                       r"(?:following\s+states:?\s*)?([^.\n]{3,300})|"
+                       r"(?:cannot|can't|unable to|do not|don't|will not) (?:hire|consider|employ)\s+(?:candidates?|"
+                       r"applicants?|residents?|people)?\s*(?:who\s+(?:live|reside)|living|located|residing|based)?\s*"
+                       r"in\s+(?:the\s+)?(?:following\s+states:?\s*)?([^.\n]{3,300})", re.I)
+_ANYWHERE = re.compile(r"\b(?:the\s+)?(?:united states|u\.s\.?a?\.?|us|usa|continental us|contiguous|lower 48|"
+                       r"any (?:us )?state|anywhere)\b", re.I)
+
+
+def _states_in(phrase: str) -> tuple[set[str], list[str]]:
+    """US states and regions named in a phrase: ({'MA', ...}, ['New England'])."""
+    from .classify import STATES
+    low = phrase.lower()
+    found: set[str] = set()
+    names: list[str] = []
+    for region, sts in sorted(REGIONS.items(), key=lambda kv: -len(kv[0])):
+        if re.search(r"(?<![a-z])" + re.escape(region) + r"(?![a-z])", low):
+            found |= sts
+            names.append(region.title().replace("Dmv", "DC area"))
+            low = low.replace(region, " ")
+    for code, name in STATES.items():
+        if re.search(r"(?<![a-z])" + re.escape(name) + r"(?![a-z])", low) or re.search(r"(?<![A-Za-z])" + code +
+                                                                                       r"(?![A-Za-z])", phrase):
+            if code in found:
+                continue
+            found.add(code)
+            names.append(name.title())
+    return found, names
+
+
+@dataclass
+class Residency:
+    status: str  # ok | outside | excluded | none
+    label: str
+    evidence: str | None = None
+
+
+def residency_of(text: str, home: str = "AZ") -> Residency:
+    """Does the posting require living somewhere that isn't Arizona? Reads the whole posting, not just the
+    location field."""
+    body = (text or "")[:15000]
+    m = _EXCLUDED.search(body)
+    if m:
+        sts, _ = _states_in(m.group(1) or m.group(2) or "")
+        if home in sts:
+            return Residency("excluded", "Not open to people living in Arizona",
+                             _sentence_around(body, m.start(), m.end(), 220))
+    for m in _RESIDE.finditer(body):
+        phrase = next(g for g in m.groups() if g)
+        # "located in the United States" or "within the US" is fine; so is a sentence about the office.
+        before = body[max(0, m.start() - 60): m.start()].lower()
+        if re.search(r"\b(?:office|headquarter|hq|company|we are|we're|our|team is|teams are)\b[^.\n]*$", before):
+            continue
+        sts, names = _states_in(phrase)
+        if not sts:
+            continue
+        if home in sts or re.search(r"phoenix|tempe|scottsdale|arizona", phrase, re.I):
+            return Residency("ok", "Open to people in Arizona", _sentence_around(body, m.start(), m.end(), 220))
+        where = ", ".join(names[:4]) + ("..." if len(names) > 4 else "")
+        reloc = bool(re.search(r"relocat", body[m.start(): m.end() + 120], re.I))
+        return Residency("outside", f"You have to live in {where}" + (" (or move there)" if reloc else ""),
+                         _sentence_around(body, m.start(), m.end(), 220))
+    return Residency("none", "")
+
+
 # ----------------------------------------------------------------------------- evaluation
 
 CONVERSION = re.compile(r"full[- ]time (?:offer|employment|role|position)s? (?:upon|after)|return offer|convert(?:ed|s)? "
@@ -757,8 +858,12 @@ def evaluate(x: InternInput, pref: dict | None = None) -> dict:
         checks.append(_check("term", "January to May 2027", "fail", term.label, term.evidence))
     else:
         checks.append(_check("term", "January to May 2027", "warn", "Dates not listed. Confirm it runs this spring."))
-    # Where
-    if where.status in ("remote", "phoenix", "hybrid_phoenix"):
+    # Where (the location field, then what the posting says about where you have to live)
+    res = residency_of(text)
+    if res.status in ("outside", "excluded"):
+        where = Where("outside", res.label, where.city, where.tier)
+        checks.append(_check("where", "Remote or Phoenix area", "fail", res.label, res.evidence))
+    elif where.status in ("remote", "phoenix", "hybrid_phoenix"):
         checks.append(_check("where", "Remote or Phoenix area", "pass", where.label))
     elif where.status in ("az_unknown", "unknown"):
         checks.append(_check("where", "Remote or Phoenix area", "warn", where.label + ". Confirm where you'd work."))
