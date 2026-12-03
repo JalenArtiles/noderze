@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import STAGES, Application, ApplicationEvent, EmailReply
+from ..services import followups as FU
 from ..services import prep
 from ..services import replies as RP
 from ..util import today
@@ -29,7 +30,29 @@ def list_replies(include_dismissed: bool = False, db: Session = Depends(get_db))
     return {"items": [x for x in items if not x["untracked"] or x["needs_you"]],
             "untracked": [x for x in items if x["untracked"] and not x["needs_you"]],
             "unseen": len(RP.unseen(db)), "last_check": RP.last_check(), "accounts": accounts,
-            "watching": len(watch), "watching_applied": sum(1 for w in watch if w["applied"])}
+            "watching": len(watch), "watching_applied": sum(1 for w in watch if w["applied"]),
+            "follow_ups": FU.items(db)}
+
+
+@router.get("/follow-ups")
+def list_follow_ups(db: Session = Depends(get_db)):
+    return FU.items(db)
+
+
+@router.post("/follow-ups/{key}/{action}")
+def follow_up_action(key: str, action: str, body: dict | None = None, db: Session = Depends(get_db)):
+    """done: you sent it (comes back in a week if there's still no answer); later: remind you in a week;
+    stop: no more follow-ups for this one."""
+    fn = {"done": lambda: FU.mark_done(db, key, (body or {}).get("how")), "later": lambda: FU.remind_later(db, key),
+          "stop": lambda: FU.stop(db, key)}.get(action)
+    if fn is None:
+        raise HTTPException(404)
+    try:
+        fn()
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    db.commit()
+    return FU.items(db)
 
 
 @router.patch("/replies/{rid}")

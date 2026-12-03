@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Inbox, MailCheck, X } from "lucide-react";
+import { BellOff, Check, Clock, Copy, ExternalLink, Inbox, MailCheck, Search, X } from "lucide-react";
 import { Callout, Empty, Err, Loading, PageHeader, SectionHead, stageLabel } from "@/components/ui";
 import { CompanyLogo } from "@/components/visual";
 import { api, day, useApi } from "@/lib/api";
@@ -43,6 +43,8 @@ export default function Replies() {
         actions={data?.last_check ? <span className="small muted">Last checked {ago(data.last_check)}</span> : undefined} />
       <Err msg={error} />
       {!data ? <Loading what="Loading replies" /> : <>
+        <FollowUps data={data.follow_ups} onChange={reload} />
+
         <div className="toolbar">
           <div className="chips">{FILTERS.map(([k, l]) => (
             <button key={k} className={`chip ${filter === k ? "on" : ""}`} onClick={() => setFilter(k)}>{l}<span className="n num">{count(k)}</span></button>))}</div>
@@ -120,6 +122,93 @@ function Untracked({ u, onDone }: { u: any; onDone: () => void }) {
           {u.url && <a className="btn sm quiet" href={u.url} target="_blank" rel="noreferrer"><ExternalLink />Open in Gmail</a>}
           <button className="btn sm quiet" title="Hide it and every email from this sender" onClick={async () => { await api(`/api/replies/${u.id}`, { method: "PATCH", body: { not_job: true } }); onDone(); }}>Not about a job</button>
           <button className="btn sm quiet icon" title="Not an application" aria-label="Dismiss" onClick={async () => { await api(`/api/replies/${u.id}`, { method: "PATCH", body: { dismissed: true } }); onDone(); }}><X /></button>
+        </div>
+        <Err msg={err} />
+      </div>
+    </div>
+  );
+}
+
+// "2026-11-03" is a calendar date: shown as Nov 3 wherever you are, not shifted by the time zone.
+function shortDay(iso?: string | null) {
+  if (!iso) return "";
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function FollowUps({ data, onChange }: { data?: { due: any[]; upcoming: any[] }; onChange: () => void }) {
+  if (!data) return null;
+  const { due, upcoming } = data;
+  return (
+    <div className="sec" style={{ marginTop: 0 }}>
+      <SectionHead title="Follow up" count={due.length}
+        aside={<span className="muted">No answer yet from these companies</span>} />
+      <p className="small muted" style={{ margin: "-.3rem 0 .8rem" }}>Applications with no answer two weeks after you applied, and emails with no answer after a week. Automatic replies and &quot;we got your application&quot; emails don&apos;t count as an answer. Each one has a short note ready to send. Noderze never sends it for you.</p>
+      {due.length ? <div className="list">{due.map((f) => <FollowUp key={f.key} f={f} onChange={onChange} />)}</div> :
+        <Empty title="Nothing to follow up on today">{upcoming.length ? `Next up: ${upcoming[0].company} on ${shortDay(upcoming[0].due_on)}.` : "When an application goes two weeks without an answer, it shows up here."}</Empty>}
+      {upcoming.length > 0 && <div style={{ marginTop: ".9rem" }}>
+        <div className="small" style={{ fontWeight: 600, marginBottom: ".35rem" }}>Coming up</div>
+        <div className="list">{upcoming.map((f) => (
+          <div key={f.key} className="li" style={{ padding: ".5rem .75rem" }}>
+            <CompanyLogo name={f.company} website={f.company_website} size="sm" />
+            <div className="grow">
+              <span className="title" style={{ fontSize: ".93rem" }}>{f.company}</span>
+              <span className="sub" style={{ marginLeft: ".45rem" }}>{f.type === "application" ? f.title : `Your email: ${f.title}`}</span>
+            </div>
+            <span className="small muted" title={f.touches.map((t: any) => `${t.what} ${shortDay(t.on)}`).join(" · ")}>Follow up {shortDay(f.due_on)}</span>
+          </div>))}</div>
+      </div>}
+    </div>
+  );
+}
+
+function FollowUp({ f, onChange }: { f: any; onChange: () => void }) {
+  const [tab, setTab] = useState<"email" | "linkedin">("email");
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const text = tab === "email" ? `Subject: ${f.draft.subject}\n\n${f.draft.body}` : f.draft.linkedin;
+  function copy() {
+    navigator.clipboard.writeText(tab === "email" ? f.draft.body : f.draft.linkedin).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500); }).catch(() => {});
+  }
+  async function act(action: string, body?: any) {
+    setBusy(true); setErr(null);
+    try { await api(`/api/follow-ups/${f.key}/${action}`, { body: body || {} }); onChange(); } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+  const waited = f.type === "application" ? `Applied ${shortDay(f.applied)}, ${f.days_waiting} days with no answer` : `Emailed ${f.days_waiting} days ago, no answer`;
+  return (
+    <div className="li" style={{ alignItems: "flex-start" }}>
+      <CompanyLogo name={f.company} website={f.company_website} size="sm" />
+      <div className="grow">
+        <div className="row" style={{ gap: ".45rem", flexWrap: "wrap" }}>
+          <span className="title">{f.company}</span>
+          <span className="tag warn">Follow up</span>
+          {f.follow_ups_sent > 0 && <span className="tag">{f.follow_ups_sent} follow-up{f.follow_ups_sent > 1 ? "s" : ""} sent</span>}
+          {f.posting_closed && <span className="tag">Posting closed</span>}
+          {f.outreach === "auto_reply" && <span className="tag">Automatic reply only</span>}
+        </div>
+        <div className="sub">{f.type === "application" ? f.title : `Your email: ${f.title}`} · {waited}</div>
+        <div className="small muted" style={{ marginTop: ".2rem" }}>{f.touches.map((t: any) => `${t.what} ${shortDay(t.on)}`).join(" · ")}</div>
+        <p className="small" style={{ margin: ".55rem 0 .45rem" }}>{f.how}</p>
+        {f.draft.linkedin && <div className="chips" style={{ marginBottom: ".45rem" }}>
+          <button className={`chip ${tab === "email" ? "on" : ""}`} onClick={() => setTab("email")}>Email</button>
+          <button className={`chip ${tab === "linkedin" ? "on" : ""}`} onClick={() => setTab("linkedin")}>LinkedIn message</button>
+        </div>}
+        <div className="msg">{text}</div>
+        {tab === "linkedin" && <div className="tiny muted" style={{ marginTop: ".3rem" }}>{f.draft.linkedin.length} characters. Fits a message to a connection; a connection note on a free account is cut at 200.</div>}
+        <div className="row" style={{ marginTop: ".6rem", flexWrap: "wrap" }}>
+          <button className="btn sm primary" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : tab === "email" ? "Copy the email" : "Copy the message"}</button>
+          {f.type === "outreach" && f.email && <a className="btn sm" href={`https://mail.google.com/mail/#search/to%3A${encodeURIComponent(f.email)}`} target="_blank" rel="noreferrer"><ExternalLink />Find your email in Gmail</a>}
+          {f.linkedin_profile && <a className="btn sm" href={f.linkedin_profile} target="_blank" rel="noreferrer"><ExternalLink />Their LinkedIn</a>}
+          {f.searches?.map((s: any, i: number) => <a key={s.url} className={`btn sm ${i ? "quiet" : ""}`} href={s.url} target="_blank" rel="noreferrer"><Search />{s.label}</a>)}
+          {f.posting_url && <a className="btn sm quiet" href={f.posting_url} target="_blank" rel="noreferrer"><ExternalLink />Posting</a>}
+          {f.application_id && <Link className="btn sm quiet" href={`/applications/${f.application_id}`}>Open the application</Link>}
+        </div>
+        <div className="row" style={{ marginTop: ".45rem", flexWrap: "wrap" }}>
+          <button className="btn sm" disabled={busy} onClick={() => act("done", { how: tab === "email" ? "email" : "LinkedIn" })} title="Logs it on the application. If there's still no answer in a week, it comes back here."><Check />I sent it</button>
+          <button className="btn sm quiet" disabled={busy} onClick={() => act("later")}><Clock />Remind me in a week</button>
+          <button className="btn sm quiet" disabled={busy} onClick={() => act("stop")} title="No more follow-up reminders for this one"><BellOff />Stop following up</button>
         </div>
         <Err msg={err} />
       </div>

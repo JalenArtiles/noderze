@@ -354,6 +354,9 @@ def prospect_for_reply(db: Session, sender: str, subject: str) -> Prospect | Non
 
 
 def mark_prospect_replied(p: Prospect, r: EmailReply) -> None:
+    from .followups import is_auto_reply
+    if is_auto_reply(r.subject):
+        return  # "Automatic reply: ..." isn't an answer: they still show under Follow up
     if p.status != "replied":
         p.status, p.replied_at, p.reply_id = "replied", r.received_at or now(), r.id
 
@@ -379,7 +382,11 @@ def linkedin_prospect(db: Session, person: str, text: str) -> Prospect | None:
 
 
 def mark_replied(db: Session, r: EmailReply) -> Prospect | None:
-    """A reply from someone you reached out to: from their address, or from their company's domain."""
+    """A reply from someone you reached out to: from their address, or from their company's domain. An automatic
+    reply, or the company's "we got your application" email, isn't an answer to your note."""
+    from .followups import is_auto_reply
+    if is_auto_reply(r.subject) or r.kind == "confirmation":
+        return None
     sender = (r.from_email or "").lower()
     rows = [p for p in db.scalars(select(Prospect).where(Prospect.status.in_(OPEN)))
             if (p.email and p.email == sender) or (p.company_id and p.company_id == r.company_id)]
