@@ -28,7 +28,10 @@ from ..util import now, slugify, today
 
 log = logging.getLogger(__name__)
 
-STATUSES = ("ready", "drafted", "scheduled", "sent", "connected", "replied", "skipped", "bounced")
+STATUSES = ("ready", "drafted", "scheduled", "sent", "connected", "replied", "skipped", "bounced", "found")
+# "found": an email address found for a follow-up on an application. It's sent from the Follow up card on Replies
+# (never from the Outreach batch), and becomes "sent" once you send it there.
+FOLLOW_UP_BATCH = "follow-up"
 OPEN = ("drafted", "scheduled", "sent", "connected")  # waiting on them: replies from these companies are tracked
 FOLLOW_UP_AFTER_DAYS = 3  # a follow-up on an internship you applied to is prepared this long after applying
 NOTE_LIMIT = 200  # LinkedIn connection notes on a free account
@@ -114,6 +117,7 @@ def import_items(db: Session, items: list[dict], batch: str | None = None) -> li
             continue  # one follow-up per application and channel
         c = _company(db, company, email)
         channel = "email" if email else "linkedin"
+        contact_only = bool(it.get("follow_up_contact") and email and app_id)
         note = (it.get("note") or "").strip() or None
         if note and len(note) > NOTE_LIMIT:
             note = note[:NOTE_LIMIT - 3].rsplit(" ", 1)[0] + "..."
@@ -122,8 +126,9 @@ def import_items(db: Session, items: list[dict], batch: str | None = None) -> li
                      email=email, linkedin_url=li, location=it.get("location"), channel=channel,
                      track=it.get("track"), why=it.get("why"), source_url=it.get("source_url"),
                      subject=it.get("subject"), email_body=it.get("body"), draft_id=it.get("draft_id"),
-                     draft_url=it.get("draft_url"), note=note, followup=it.get("followup"), batch=batch,
-                     status="drafted" if channel == "email" and it.get("draft_id") else "ready",
+                     draft_url=it.get("draft_url"), note=note, followup=it.get("followup"),
+                     batch=FOLLOW_UP_BATCH if contact_only else batch,
+                     status="found" if contact_only else "drafted" if channel == "email" and it.get("draft_id") else "ready",
                      kind="applied" if app_id else "cold", application_id=app_id if app_id and db.get(Application, app_id) else None,
                      job_title=it.get("job_title"), posting_closed=bool(it.get("posting_closed")) or None)
         db.add(p)
@@ -259,12 +264,27 @@ def write_state(db: Session) -> Path:
             "companies": sorted({p.company_name for p in rows}),
             # Internships you applied to: the task prepares a follow-up for each one marked due.
             "applications": applications(db, rows),
+            # Follow-ups (Replies page) due within a week that have no email address yet: the task finds one.
+            "follow_ups_need_email": follow_ups_need_email(db),
             # When Noderze can send approved emails itself, the task writes the emails here instead of Gmail drafts.
             "noderze_sends": _sends()}
     text = json.dumps(data, indent=1)
     if not path.exists() or path.read_text(encoding="utf-8") != text:
         path.write_text(text, encoding="utf-8")
     return path
+
+
+def follow_ups_need_email(db: Session) -> list[dict]:
+    from datetime import timedelta
+
+    from .followups import items
+    soon = (today() + timedelta(days=7)).isoformat()
+    fu = items(db)
+    return [{"application_id": f["application_id"], "company": f["company"], "title": f["title"],
+             "url": f["posting_url"], "applied": f["applied"], "due_on": f["due_on"],
+             "posting_closed": f["posting_closed"]}
+            for f in fu["due"] + fu["upcoming"]
+            if f["type"] == "application" and not f.get("email") and f["due_on"] <= soon]
 
 
 def _sends() -> bool:

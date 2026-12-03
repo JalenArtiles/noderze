@@ -218,6 +218,11 @@ function FollowUp({ f, canSend, from, onChange }: { f: any; canSend: boolean; fr
             <input id={`su-${f.key}`} value={subject} onChange={(e) => { setSubject(e.target.value); setConfirm(false); }} style={{ flex: 1, minWidth: 220 }} />
           </div>
           <textarea aria-label="Message" value={body} onChange={(e) => { setBody(e.target.value); setConfirm(false); }} rows={9} style={{ width: "100%", font: "inherit", fontSize: ".93rem" }} />
+          {f.contact && to.trim().toLowerCase() === (f.contact.email || "").toLowerCase() && <div className="tiny muted">
+            {f.contact.name ? `${f.contact.name}${f.contact.title ? `, ${f.contact.title}` : ""}` : f.contact.title || "Recruiting inbox"}
+            {f.contact.why ? `. ${f.contact.why}` : ""}
+            {f.contact.source_url && <> <a href={f.contact.source_url} target="_blank" rel="noreferrer">Where it came from</a></>}
+          </div>}
           {!f.email && <div className="tiny muted">Noderze doesn&apos;t have an email address at {f.company} yet. Find a recruiter with the searches below, or use an address from their emails to you, and paste it in.</div>}
         </div> : <>
           <div className="msg">{f.draft.linkedin}</div>

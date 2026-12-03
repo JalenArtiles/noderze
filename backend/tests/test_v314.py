@@ -191,3 +191,53 @@ def test_send(client, monkeypatch):
     item = next(f for f in r.json()["upcoming"] if f["company"] == "Sendable Co")
     assert item["email"] == "rec@sendable.example.com"  # remembered for the next follow-up
     assert item["touches"][-1]["what"] == "Followed up by email to rec@sendable.example.com"
+
+
+def test_found_contact_fills_the_card_and_is_marked_sent(client, monkeypatch):
+    import smtplib
+    from app.config import settings
+    from app.db import SessionLocal
+    from app.models import Prospect
+    from app.services import outreach
+
+    class FakeSMTP:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def login(self, *a): pass
+        def send_message(self, m): pass
+
+    db = SessionLocal()
+    c, _, a = _app(db, "Found Contact Co", "Spring Tech Intern", 30)
+    db.commit()
+    assert any(x["application_id"] == a.id for x in outreach.follow_ups_need_email(db))
+    outreach.import_items(db, [{"company": "Found Contact Co", "name": "Pat Doe", "title": "Campus Recruiter",
+                                "email": "Pat.Doe@found.example.com", "application_id": a.id, "kind": "applied",
+                                "follow_up_contact": True, "source_url": "https://found.example.com/careers",
+                                "why": "Runs campus recruiting"}], batch="2026-12-03")
+    db.commit()
+    p = db.scalar(__import__("sqlalchemy").select(Prospect).where(Prospect.application_id == a.id))
+    assert p.status == "found" and p.batch == outreach.FOLLOW_UP_BATCH
+    assert not any(x["application_id"] == a.id for x in outreach.follow_ups_need_email(db))
+    db.close()
+
+    item = next(f for f in client.get("/api/follow-ups").json()["due"] if f["company"] == "Found Contact Co")
+    assert item["email"] == "pat.doe@found.example.com" and item["contact"]["name"] == "Pat Doe"
+    assert item["draft"]["body"].startswith("Hi Pat,")
+    assert "found an address for Pat Doe" in item["how"]
+    assert [t["what"] for t in item["touches"]] == ["Applied"]
+    assert "found" not in {p["status"] for p in client.get("/api/prospects").json().get("items", [])
+                           if p.get("company_name") == "Found Contact Co" and p["status"] in ("ready", "drafted")}
+
+    monkeypatch.setattr(settings, "gmail_address", "me@example.com")
+    monkeypatch.setattr(settings, "gmail_app_password", "abcd")
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSMTP)
+    r = client.post(f"/api/follow-ups/{item['key']}/send",
+                    json={"to": item["email"], "subject": "Following up", "body": "Hi there,\n\nHello.\n\nThank you,\nMe"})
+    assert r.status_code == 200
+    after = next(f for f in r.json()["upcoming"] if f["company"] == "Found Contact Co")
+    assert [t["what"] for t in after["touches"]] == ["Applied", "Followed up by email to pat.doe@found.example.com"]
+    db = SessionLocal()
+    p = db.scalar(__import__("sqlalchemy").select(Prospect).where(Prospect.application_id == a.id))
+    assert p.status == "sent" and p.sent_at is not None
+    db.close()

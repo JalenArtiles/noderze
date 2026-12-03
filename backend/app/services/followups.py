@@ -18,7 +18,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Application, ApplicationEvent, Company, EmailReply, Job, Prospect
-from ..util import today
+from ..util import now, today
+from .outreach import FOLLOW_UP_BATCH
 
 APPLIED_WAIT = 14  # days after applying before the first follow-up
 TOUCH_GAP = 5  # days after your last touch (note, email, follow-up) before the next one
@@ -79,7 +80,7 @@ def _first_name(prof: dict) -> str:
 
 
 def draft_for_application(prof: dict, company: str, title: str, applied: date, closed: bool,
-                          p: Prospect | None, round_no: int) -> dict:
+                          p: Prospect | None, round_no: int, to_name: str | None = None) -> dict:
     short = _short_title(title)
     if round_no == 0:
         opener = (f"I applied to the {short} at {company} on {_when(applied)} and wanted to follow up. "
@@ -90,7 +91,8 @@ def draft_for_application(prof: dict, company: str, title: str, applied: date, c
                   f"(applied {_when(applied)}). I'm still very interested.")
     ask = "Is there a timeline for spring decisions, or anything I could send that would help?"
     # One paragraph between the greeting and the sign-off, signed with just your name.
-    body = f"Hi there,\n\n{opener} {_about(prof, p)} {ask}\n\nThank you,\n{_signature(prof)}"
+    hi = f"Hi {to_name.split()[0]}," if to_name else "Hi there,"
+    body = f"{hi}\n\n{opener} {_about(prof, p)} {ask}\n\nThank you,\n{_signature(prof)}"
     li = (f"Hi! I applied to the {short} at {company} on {_when(applied)} and wanted to follow up. "
           f"I'm still very interested. Is there a timeline for spring decisions? Thanks, {_first_name(prof)}")
     if len(li) > NOTE_LIMIT:
@@ -129,8 +131,12 @@ def _outreach_status(p: Prospect | None) -> str | None:
     return p.status
 
 
-def _how(p: Prospect | None, company: str) -> str:
+def _how(p: Prospect | None, company: str, contact: Prospect | None = None) -> str:
     st = _outreach_status(p)
+    if contact and contact.status != "sent":
+        who = contact.name or "the recruiting team"
+        role = f", {contact.title}," if contact.name and contact.title else ""
+        return f"Noderze found an address for {who}{role} at {company}. Check the email and press Send."
     if st == "accepted":
         return "They accepted your LinkedIn invitation: send the LinkedIn message to them."
     if st == "pending" and p and p.sent_at:
@@ -165,14 +171,16 @@ def _application_item(db: Session, a: Application, prof: dict, prospects: list[P
         return None
     touches = [("Applied", applied)]
     touches += [(("LinkedIn note" if p.channel == "linkedin" else "Outreach email") + " sent", _d(p.sent_at))
-                for p in mine if p.sent_at]
+                for p in mine if p.sent_at and p.batch != FOLLOW_UP_BATCH]  # those are logged as follow-ups
     touches += [("Followed up" + (e.note[len(DONE_NOTE):] if e.note else ""), _d(e.at)) for e in done]
     touches.sort(key=lambda t: t[1])
     last = touches[-1][1]
     due_on = max(applied + timedelta(days=APPLIED_WAIT), last + timedelta(days=TOUCH_GAP))
     if a.follow_up_date and a.follow_up_date > due_on:
         due_on = a.follow_up_date
-    p = next((x for x in mine if x.status in ("sent", "connected")), mine[0] if mine else None)
+    linkedin = [x for x in mine if x.channel == "linkedin"]
+    p = next((x for x in linkedin if x.status in ("sent", "connected")), linkedin[0] if linkedin else None)
+    contact = next((x for x in mine if x.channel == "email" and x.email and x.status != "bounced"), None)
     from .logos import site
     from .outreach import recruiter_searches
     closed = _posting_closed(j)
@@ -183,11 +191,14 @@ def _application_item(db: Session, a: Application, prof: dict, prospects: list[P
         "last_touch": last.isoformat(), "due_on": due_on.isoformat(), "due": due_on <= today(),
         "touches": [{"what": w, "on": d.isoformat()} for w, d in touches],
         "follow_ups_sent": len(done), "outreach": _outreach_status(p),
-        "email": (c.data or {}).get("follow_up_email") or (p.email if p and p.email else None),
-        "how": _how(p, c.name),
+        "email": (c.data or {}).get("follow_up_email") or (contact.email if contact else None),
+        "how": _how(p, c.name, contact),
+        "contact": {"name": contact.name, "title": contact.title, "email": contact.email,
+                    "source_url": contact.source_url, "why": contact.why} if contact else None,
         "linkedin_profile": p.linkedin_url if p and p.linkedin_url and "/in/" in p.linkedin_url else None,
         "searches": recruiter_searches(c.name),
-        "draft": draft_for_application(prof, c.name, j.title, applied, closed, p, len(done)),
+        "draft": draft_for_application(prof, c.name, j.title, applied, closed, p, len(done),
+                                       contact.name if contact and contact.status == "found" else None),
     }
 
 
@@ -372,5 +383,9 @@ def send(db: Session, key: str, to: str, subject: str, body: str) -> str:
         db.get(Company, t.company_id) if t.company_id else None)
     if company is not None:
         company.data = dict(company.data or {}) | {"follow_up_email": to}
+    if isinstance(t, Application):  # the address Noderze found for this follow-up: now sent
+        for p in db.scalars(select(Prospect).where(Prospect.application_id == t.id, Prospect.channel == "email",
+                                                   Prospect.email == to.lower())):
+            p.status, p.sent_at, p.message_id = "sent", now(), m["Message-ID"]
     mark_done(db, key, f"email to {to}")
     return to
