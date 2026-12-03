@@ -146,3 +146,48 @@ def test_auto_reply_does_not_mark_outreach_answered(client):
     db.refresh(p)
     assert p.status == "replied"
     db.close()
+
+
+def test_draft_is_one_paragraph_signed_with_name():
+    from datetime import date
+    from app.services.followups import draft_for_application
+    prof = {"name": "Test Person", "education": [{"degree": "B.S. Applied Computing", "school": "Arizona State University"}],
+            "degree_short": "Applied Computing"}
+    d = draft_for_application(prof, "Acme", "Spring Intern - Tempe, AZ", date(2026, 11, 3), False, None, 0)
+    greeting, para, signoff = d["body"].split("\n\n")
+    assert greeting == "Hi there," and "\n" not in para and signoff == "Thank you,\nTest Person"
+    assert "B.S." not in d["body"]
+
+
+def test_send(client, monkeypatch):
+    import smtplib
+    from app.config import settings
+    from app.db import SessionLocal
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def login(self, *a): pass
+        def send_message(self, m): sent.append(m)
+
+    db = SessionLocal()
+    _, _, a = _app(db, "Sendable Co", "Network Intern", 30)
+    db.commit()
+    key = f"a{a.id}"
+    db.close()
+    monkeypatch.setattr(settings, "gmail_address", "")
+    r = client.post(f"/api/follow-ups/{key}/send", json={"to": "rec@sendable.example.com", "subject": "S", "body": "B"})
+    assert r.status_code == 400 and "app password" in r.json()["detail"]
+    monkeypatch.setattr(settings, "gmail_address", "me@example.com")
+    monkeypatch.setattr(settings, "gmail_app_password", "abcd")
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSMTP)
+    assert client.post(f"/api/follow-ups/{key}/send", json={"to": "not an email", "subject": "S", "body": "B"}).status_code == 400
+    r = client.post(f"/api/follow-ups/{key}/send", json={"to": "rec@sendable.example.com", "subject": "Following up",
+                                                         "body": "Hi there,\n\nHello.\n\nThank you,\nMe"})
+    assert r.status_code == 200 and len(sent) == 1
+    assert sent[0]["To"] == "rec@sendable.example.com" and sent[0]["Subject"] == "Following up"
+    item = next(f for f in r.json()["upcoming"] if f["company"] == "Sendable Co")
+    assert item["email"] == "rec@sendable.example.com"  # remembered for the next follow-up
+    assert item["touches"][-1]["what"] == "Followed up by email to rec@sendable.example.com"

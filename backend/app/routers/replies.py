@@ -42,15 +42,19 @@ def list_follow_ups(db: Session = Depends(get_db)):
 @router.post("/follow-ups/{key}/{action}")
 def follow_up_action(key: str, action: str, body: dict | None = None, db: Session = Depends(get_db)):
     """done: you sent it (comes back in a week if there's still no answer); later: remind you in a week;
-    stop: no more follow-ups for this one."""
-    fn = {"done": lambda: FU.mark_done(db, key, (body or {}).get("how")), "later": lambda: FU.remind_later(db, key),
-          "stop": lambda: FU.stop(db, key)}.get(action)
+    stop: no more follow-ups for this one; send: send the email from your Gmail now ({to, subject, body})."""
+    body = body or {}
+    fn = {"done": lambda: FU.mark_done(db, key, body.get("how")), "later": lambda: FU.remind_later(db, key),
+          "stop": lambda: FU.stop(db, key),
+          "send": lambda: FU.send(db, key, body.get("to"), body.get("subject"), body.get("body"))}.get(action)
     if fn is None:
         raise HTTPException(404)
     try:
         fn()
     except ValueError as e:
         raise HTTPException(404, str(e))
+    except PermissionError as e:  # not sent: a plain reason to show on the card
+        raise HTTPException(400, str(e))
     db.commit()
     return FU.items(db)
 

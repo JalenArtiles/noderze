@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { BellOff, Check, Clock, Copy, ExternalLink, Inbox, MailCheck, Search, X } from "lucide-react";
+import { BellOff, Check, Clock, Copy, ExternalLink, Inbox, MailCheck, Search, Send, X } from "lucide-react";
 import { Callout, Empty, Err, Loading, PageHeader, SectionHead, stageLabel } from "@/components/ui";
 import { CompanyLogo } from "@/components/visual";
 import { api, day, useApi } from "@/lib/api";
@@ -136,15 +136,15 @@ function shortDay(iso?: string | null) {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function FollowUps({ data, onChange }: { data?: { due: any[]; upcoming: any[] }; onChange: () => void }) {
+function FollowUps({ data, onChange }: { data?: { due: any[]; upcoming: any[]; can_send?: boolean; send_from?: string | null }; onChange: () => void }) {
   if (!data) return null;
   const { due, upcoming } = data;
   return (
     <div className="sec" style={{ marginTop: 0 }}>
       <SectionHead title="Follow up" count={due.length}
         aside={<span className="muted">No answer yet from these companies</span>} />
-      <p className="small muted" style={{ margin: "-.3rem 0 .8rem" }}>Applications with no answer two weeks after you applied, and emails with no answer after a week. Automatic replies and &quot;we got your application&quot; emails don&apos;t count as an answer. Each one has a short note ready to send. Noderze never sends it for you.</p>
-      {due.length ? <div className="list">{due.map((f) => <FollowUp key={f.key} f={f} onChange={onChange} />)}</div> :
+      <p className="small muted" style={{ margin: "-.3rem 0 .8rem" }}>Applications with no answer two weeks after you applied, and emails with no answer after a week. Automatic replies and &quot;we got your application&quot; emails don&apos;t count as an answer. Each one has a short note ready. Emails go out from your Gmail only when you press Send.</p>
+      {due.length ? <div className="list">{due.map((f) => <FollowUp key={f.key} f={f} canSend={!!data.can_send} from={data.send_from} onChange={onChange} />)}</div> :
         <Empty title="Nothing to follow up on today">{upcoming.length ? `Next up: ${upcoming[0].company} on ${shortDay(upcoming[0].due_on)}.` : "When an application goes two weeks without an answer, it shows up here."}</Empty>}
       {upcoming.length > 0 && <div style={{ marginTop: ".9rem" }}>
         <div className="small" style={{ fontWeight: 600, marginBottom: ".35rem" }}>Coming up</div>
@@ -162,18 +162,31 @@ function FollowUps({ data, onChange }: { data?: { due: any[]; upcoming: any[] };
   );
 }
 
-function FollowUp({ f, onChange }: { f: any; onChange: () => void }) {
+function FollowUp({ f, canSend, from, onChange }: { f: any; canSend: boolean; from?: string | null; onChange: () => void }) {
   const [tab, setTab] = useState<"email" | "linkedin">("email");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const text = tab === "email" ? `Subject: ${f.draft.subject}\n\n${f.draft.body}` : f.draft.linkedin;
+  const [to, setTo] = useState<string>(f.email || "");
+  const [subject, setSubject] = useState<string>(f.draft.subject);
+  const [body, setBody] = useState<string>(f.draft.body);
+  const [confirm, setConfirm] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
+  const validTo = /^[^@\s<>,;]+@[^@\s<>,;]+\.[a-z]{2,}$/i.test(to.trim());
   function copy() {
-    navigator.clipboard.writeText(tab === "email" ? f.draft.body : f.draft.linkedin).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500); }).catch(() => {});
+    navigator.clipboard.writeText(tab === "email" ? body : f.draft.linkedin).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500); }).catch(() => {});
   }
-  async function act(action: string, body?: any) {
+  async function act(action: string, payload?: any) {
     setBusy(true); setErr(null);
-    try { await api(`/api/follow-ups/${f.key}/${action}`, { body: body || {} }); onChange(); } catch (e: any) { setErr(e.message); }
+    try { await api(`/api/follow-ups/${f.key}/${action}`, { body: payload || {} }); onChange(); } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+  async function send() {
+    setBusy(true); setErr(null);
+    try {
+      await api(`/api/follow-ups/${f.key}/send`, { body: { to: to.trim(), subject, body } });
+      setSent(to.trim()); setTimeout(onChange, 2500);
+    } catch (e: any) { setErr(e.message); setConfirm(false); }
     setBusy(false);
   }
   const waited = f.type === "application" ? `Applied ${shortDay(f.applied)}, ${f.days_waiting} days with no answer` : `Emailed ${f.days_waiting} days ago, no answer`;
@@ -195,10 +208,29 @@ function FollowUp({ f, onChange }: { f: any; onChange: () => void }) {
           <button className={`chip ${tab === "email" ? "on" : ""}`} onClick={() => setTab("email")}>Email</button>
           <button className={`chip ${tab === "linkedin" ? "on" : ""}`} onClick={() => setTab("linkedin")}>LinkedIn message</button>
         </div>}
-        <div className="msg">{text}</div>
-        {tab === "linkedin" && <div className="tiny muted" style={{ marginTop: ".3rem" }}>{f.draft.linkedin.length} characters. Fits a message to a connection; a connection note on a free account is cut at 200.</div>}
+        {tab === "email" ? <div className="stack" style={{ gap: ".4rem" }}>
+          <div className="row" style={{ gap: ".5rem", flexWrap: "wrap" }}>
+            <label className="small" style={{ width: 56 }} htmlFor={`to-${f.key}`}>To</label>
+            <input id={`to-${f.key}`} value={to} onChange={(e) => { setTo(e.target.value); setConfirm(false); }} placeholder={`A recruiter's email at ${f.company}`} style={{ flex: 1, minWidth: 220 }} />
+          </div>
+          <div className="row" style={{ gap: ".5rem", flexWrap: "wrap" }}>
+            <label className="small" style={{ width: 56 }} htmlFor={`su-${f.key}`}>Subject</label>
+            <input id={`su-${f.key}`} value={subject} onChange={(e) => { setSubject(e.target.value); setConfirm(false); }} style={{ flex: 1, minWidth: 220 }} />
+          </div>
+          <textarea aria-label="Message" value={body} onChange={(e) => { setBody(e.target.value); setConfirm(false); }} rows={9} style={{ width: "100%", font: "inherit", fontSize: ".93rem" }} />
+          {!f.email && <div className="tiny muted">Noderze doesn&apos;t have an email address at {f.company} yet. Find a recruiter with the searches below, or use an address from their emails to you, and paste it in.</div>}
+        </div> : <>
+          <div className="msg">{f.draft.linkedin}</div>
+          <div className="tiny muted" style={{ marginTop: ".3rem" }}>{f.draft.linkedin.length} characters. Fits a message to a connection; a connection note on a free account is cut at 200.</div>
+        </>}
+        {sent && <Callout>Sent to {sent} from {from}. It&apos;s in your Gmail Sent folder, and this comes back here in a week if there&apos;s still no answer.</Callout>}
         <div className="row" style={{ marginTop: ".6rem", flexWrap: "wrap" }}>
-          <button className="btn sm primary" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : tab === "email" ? "Copy the email" : "Copy the message"}</button>
+          {tab === "email" && canSend && !sent && (confirm ?
+            <><button className="btn sm primary" disabled={busy} onClick={send}><Send />{busy ? "Sending" : `Yes, send to ${to.trim()}`}</button>
+              <button className="btn sm quiet" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button></> :
+            <button className="btn sm primary" disabled={!validTo || busy} title={validTo ? `Send from ${from}` : "Add the address first"} onClick={() => setConfirm(true)}><Send />Send</button>)}
+          {tab === "email" && !canSend && <span className="tiny muted">To send from here, add your Gmail app password in Settings.</span>}
+          <button className={`btn sm ${tab === "email" && canSend ? "" : "primary"}`} onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : tab === "email" ? "Copy" : "Copy the message"}</button>
           {f.type === "outreach" && f.email && <a className="btn sm" href={`https://mail.google.com/mail/#search/to%3A${encodeURIComponent(f.email)}`} target="_blank" rel="noreferrer"><ExternalLink />Find your email in Gmail</a>}
           {f.linkedin_profile && <a className="btn sm" href={f.linkedin_profile} target="_blank" rel="noreferrer"><ExternalLink />Their LinkedIn</a>}
           {f.searches?.map((s: any, i: number) => <a key={s.url} className={`btn sm ${i ? "quiet" : ""}`} href={s.url} target="_blank" rel="noreferrer"><Search />{s.label}</a>)}

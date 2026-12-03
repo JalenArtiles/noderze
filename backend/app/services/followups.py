@@ -71,10 +71,7 @@ def _about(prof: dict, p: Prospect | None) -> str:
 
 
 def _signature(prof: dict) -> str:
-    name = prof.get("name") or ""
-    edu = (prof.get("education") or [{}])[0]
-    line = ", ".join(x for x in (edu.get("degree"), edu.get("school")) if x)
-    return "\n".join(x for x in (name, line) if x)
+    return prof.get("name") or ""
 
 
 def _first_name(prof: dict) -> str:
@@ -92,7 +89,8 @@ def draft_for_application(prof: dict, company: str, title: str, applied: date, c
         opener = (f"I wanted to check in once more on my application for the {short} at {company} "
                   f"(applied {_when(applied)}). I'm still very interested.")
     ask = "Is there a timeline for spring decisions, or anything I could send that would help?"
-    body = f"Hi there,\n\n{opener}\n\n{_about(prof, p)}\n\n{ask}\n\nThank you,\n{_signature(prof)}"
+    # One paragraph between the greeting and the sign-off, signed with just your name.
+    body = f"Hi there,\n\n{opener} {_about(prof, p)} {ask}\n\nThank you,\n{_signature(prof)}"
     li = (f"Hi! I applied to the {short} at {company} on {_when(applied)} and wanted to follow up. "
           f"I'm still very interested. Is there a timeline for spring decisions? Thanks, {_first_name(prof)}")
     if len(li) > NOTE_LIMIT:
@@ -185,6 +183,7 @@ def _application_item(db: Session, a: Application, prof: dict, prospects: list[P
         "last_touch": last.isoformat(), "due_on": due_on.isoformat(), "due": due_on <= today(),
         "touches": [{"what": w, "on": d.isoformat()} for w, d in touches],
         "follow_ups_sent": len(done), "outreach": _outreach_status(p),
+        "email": (c.data or {}).get("follow_up_email") or (p.email if p and p.email else None),
         "how": _how(p, c.name),
         "linkedin_profile": p.linkedin_url if p and p.linkedin_url and "/in/" in p.linkedin_url else None,
         "searches": recruiter_searches(c.name),
@@ -260,7 +259,10 @@ def items(db: Session) -> dict:
             out.append(it)
     due = sorted([x for x in out if x["due"]], key=lambda x: -x["days_waiting"])
     upcoming = sorted([x for x in out if not x["due"]], key=lambda x: x["due_on"])
-    return {"due": due, "upcoming": upcoming}
+    from ..config import settings
+    from .mailer import configured
+    return {"due": due, "upcoming": upcoming, "can_send": configured(),
+            "send_from": settings.gmail_address if configured() else None}
 
 
 def _target(db: Session, key: str):
@@ -323,3 +325,52 @@ def stop(db: Session, key: str) -> None:
         db.add(ApplicationEvent(application_id=t.id, kind="note", note=STOP_NOTE))
     else:
         _set_state(db, t, stopped=True)
+
+
+EMAIL = re.compile(r"^[^@\s<>,;]+@[^@\s<>,;]+\.[a-z]{2,}$", re.I)
+
+
+def send(db: Session, key: str, to: str, subject: str, body: str) -> str:
+    """Send the follow-up from your Gmail now (you pressed Send after reading it), log it, and remember the address
+    for this company. An answer to an outreach email goes out in the same thread. Returns the address it went to."""
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+    from email.utils import formataddr, make_msgid
+
+    from ..config import settings
+    from . import mailer
+    if not mailer.configured():
+        raise PermissionError("Noderze can't send email yet. Add your Gmail app password in Settings, or copy the "
+                              "email and send it from Gmail.")
+    to, subject, body = (to or "").strip(), (subject or "").strip(), (body or "").strip()
+    if not EMAIL.match(to):
+        raise PermissionError("That doesn't look like an email address.")
+    if not subject or not body:
+        raise PermissionError("The email needs a subject and a message.")
+    t = _target(db, key)
+    m = EmailMessage()
+    m["From"] = formataddr((mailer.SENDER_NAME, settings.gmail_address))
+    m["To"] = to
+    m["Subject"] = subject
+    m["Message-ID"] = make_msgid(domain=settings.gmail_address.split("@")[-1])
+    if isinstance(t, Prospect) and t.message_id:
+        m["In-Reply-To"] = t.message_id
+        m["References"] = t.message_id
+    m.set_content(body)
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=30) as s:
+            s.login(settings.gmail_address, settings.gmail_app_password)
+            s.send_message(m)
+    except smtplib.SMTPRecipientsRefused:
+        raise PermissionError(f"Gmail refused {to}. Check the address.")
+    except smtplib.SMTPAuthenticationError:
+        raise PermissionError("Gmail didn't accept your app password. Enter it again in Settings.")
+    except (OSError, smtplib.SMTPException) as e:
+        raise PermissionError(f"Couldn't reach Gmail ({e.__class__.__name__}). Nothing was sent; try again.")
+    company = db.get(Job, t.job_id).company if isinstance(t, Application) else (
+        db.get(Company, t.company_id) if t.company_id else None)
+    if company is not None:
+        company.data = dict(company.data or {}) | {"follow_up_email": to}
+    mark_done(db, key, f"email to {to}")
+    return to
