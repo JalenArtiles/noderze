@@ -387,9 +387,10 @@ def smartrecruiters_detail(f: PoliteFetcher, company_id: str, posting_id: str) -
         f.get_json(f"https://api.smartrecruiters.com/v1/companies/{company_id}/postings/{posting_id}"))
 
 
-def detect_ats(f: PoliteFetcher, name: str, slug: str) -> tuple[str, str] | None:
-    """Probe public job-board APIs for likely board tokens."""
-    candidates = list(dict.fromkeys([slug.replace("-", ""), slug, slug.split("-")[0], re.sub(r"\W", "", name.lower())]))
+def detect_ats(f: PoliteFetcher, name: str, slug: str, extra: list[str] | None = None) -> tuple[str, str] | None:
+    """Probe public job-board APIs for likely board tokens (any `extra` tokens are tried first)."""
+    candidates = list(dict.fromkeys([*(extra or []), slug.replace("-", ""), slug, slug.split("-")[0],
+                                     re.sub(r"\W", "", name.lower())]))
     for token in candidates:
         for kind, url in (
                 ("greenhouse", f"https://boards-api.greenhouse.io/v1/boards/{token}"),

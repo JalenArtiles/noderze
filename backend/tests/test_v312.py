@@ -27,6 +27,11 @@ SPRING = ("Spring 2027 internship, January through May 2027. Part-time, 20 hours
     ("Cybersecurity Sales Intern", "sales"),
     ("Account Development Representative Intern - Phoenix", "sales"),
     ("Sales Intern - ASU", "sales"),
+    ("GTM Intern", "sales"),
+    ("Go-to-Market Intern", "sales"),
+    ("Business Development Intern", "sales"),
+    ("Account Management Intern", "sales"),
+    ("Technology Seller - Spring Co-op Sales Program 2027", "sales"),
 ])
 def test_sales_titles(title, track):
     assert track_of(title).track == track
@@ -187,7 +192,8 @@ def test_sales_boards_seeded():
     import json
     from pathlib import Path
     boards = json.loads((Path(__file__).parents[1] / "seed" / "intern_boards.json").read_text())["boards"]
-    keys = [(b["ats_type"], b.get("token") or f'{b.get("host") or b.get("base")}/{b.get("site") or ""}') for b in boards]
+    keys = [(b["ats_type"], b["name"] if b["ats_type"] == "detect"
+             else b.get("token") or f'{b.get("host") or b.get("base")}/{b.get("site") or ""}') for b in boards]
     assert ("rippling", "uplinq") in keys and ("greenhouse", "samsara") in keys
     assert len(keys) == len(set(keys))
 
@@ -241,3 +247,28 @@ def test_requested_search_survives_restarts(client, tmp_path, monkeypatch):
         assert [IJ.start_pending_search(db) for _ in range(4)] == [True, True, True, False]  # never loops forever
     finally:
         db.close()
+
+
+def test_detect_boards_are_found_once_and_remembered(monkeypatch, tmp_path):
+    from app.config import settings
+    from app.services import intern_sources as S
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    calls = []
+
+    def fake_detect(f, name, slug, extra=None):
+        calls.append((name, extra))
+        return ("greenhouse", "acmesec") if name == "Acme Sec" else None
+
+    monkeypatch.setattr(S, "detect_ats", fake_detect)
+    assert S._detected(None, {"name": "Acme Sec", "try": ["acme"]}) == ("greenhouse", "acmesec")
+    assert S._detected(None, {"name": "Acme Sec"}) == ("greenhouse", "acmesec")
+    assert S._detected(None, {"name": "Nowhere"}) is None
+    assert S._detected(None, {"name": "Nowhere"}) is None
+    assert calls == [("Acme Sec", ["acme"]), ("Nowhere", None)]
+    seen = {}
+    monkeypatch.setattr(S, "fetch_postings", lambda f, kind, token: seen.update(kind=kind, token=token) or [])
+    monkeypatch.setattr(S, "capture_board", lambda *a, **k: set())
+    monkeypatch.setattr(S, "_close_missing", lambda *a, **k: 0)
+    monkeypatch.setattr(S, "_company", lambda *a, **k: None)
+    assert S.scan_board(None, None, {"name": "Acme Sec", "ats_type": "detect"}, lambda m: None, {}) == 0
+    assert seen == {"kind": "greenhouse", "token": "acmesec"}

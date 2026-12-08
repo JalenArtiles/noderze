@@ -115,7 +115,8 @@ _IT_CI = re.compile(r"information technology|help ?desk|service desk|desktop sup
 # Sales internships (the Spring Sales Internships list): sales, SDR/BDR, account executive, sales engineering and
 # solutions roles. "Salesforce Developer" is not sales; "Point of Sale" isn't either.
 _SALES = re.compile(r"\bsales\b(?!\s*force)|\bpre-?sales\b|\bsdrs?\b|\bbdrs?\b|sales development|"
-                    r"business development rep(?:resentative)?s?\b|\baccount (?:executive|development)\b|"
+                    r"business development|\baccount (?:executive|development|manag\w*)\b|\bgtm\b|go[- ]to[- ]market|"
+                    r"\b(?:technology|technical) sellers?\b|"
                     r"\binside sales\b|\bsolutions? (?:engineer\w*|consult\w*|architect\w*)\b", re.I)
 _NOT_SALES = re.compile(r"point of sale|sales tax|\bsalesforce\b|sales (?:and|&) use tax|wholesale|for sale\b", re.I)
 
@@ -194,7 +195,8 @@ class Track:
 
 
 _SALES_HEAD = re.compile(r"\bsales (?:development|engineer\w*|intern\w*|rep\w*|associate|executive|specialist)\b|"
-                         r"\bpre-?sales\b|\bsdrs?\b|\bbdrs?\b|business development|account (?:executive|development)|"
+                         r"\bpre-?sales\b|\bsdrs?\b|\bbdrs?\b|business development|account (?:executive|development|manag\w*)|"
+                         r"\bgtm\b|go[- ]to[- ]market|\b(?:technology|technical) sellers?\b|"
                          r"inside sales|\bsolutions? (?:engineer|consult|architect)", re.I)
 
 

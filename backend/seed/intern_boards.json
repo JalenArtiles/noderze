@@ -1,5 +1,5 @@
 {
- "_about": "Phoenix-area employers the spring internship search scans. Built from the public SimplifyJobs intern and new-grad lists (companies that have posted roles in the Phoenix area, with their real job-board links), plus Arizona public employers whose career sites allow automated reading. Tech companies (cybersecurity and software first) are here for the Spring Sales Internships list. Add a board here to scan it.",
+ "_about": "Phoenix-area employers the spring internship search scans. Built from the public SimplifyJobs intern and new-grad lists (companies that have posted roles in the Phoenix area, with their real job-board links), plus Arizona public employers whose career sites allow automated reading. Tech companies (cybersecurity and software first) are here for the Spring Sales Internships list. Add a board here to scan it. Companies listed with \"ats_type\": \"detect\" have their Greenhouse, Lever or Ashby board found automatically on the first scan.",
  "boards": [
   {
    "name": "SRP",
@@ -587,6 +587,197 @@
    "token": "mongodb",
    "category": "software",
    "note": "Scanned for the Spring Sales Internships list."
+  },
+  {
+   "name": "Files.com",
+   "ats_type": "greenhouse",
+   "category": "software",
+   "note": "Secure file transfer SaaS, Scottsdale HQ where its sales team sits.",
+   "token": "filescom"
+  },
+  {
+   "name": "Trace3",
+   "ats_type": "greenhouse",
+   "category": "it_solutions",
+   "note": "IT reseller with a Phoenix office. Runs a paid SDR intern program ($17-21/hr).",
+   "token": "trace3"
+  },
+  {
+   "name": "GitLab",
+   "ats_type": "greenhouse",
+   "category": "software",
+   "note": "DevSecOps platform, remote-first. Posts sales development roles.",
+   "token": "gitlab"
+  },
+  {
+   "name": "Workday",
+   "ats_type": "workday",
+   "category": "software",
+   "note": "HR and finance software; owns Paradox (Scottsdale), which ran Scottsdale sales internships.",
+   "host": "workday.wd5.myworkdayjobs.com",
+   "site": "Workday"
+  },
+  {
+   "name": "Planful",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "FP&A software. Scottsdale SDR team."
+  },
+  {
+   "name": "Dialpad",
+   "ats_type": "detect",
+   "category": "cloud_networking",
+   "note": "AI cloud phone. In-office SDRs in Tempe."
+  },
+  {
+   "name": "Sectigo",
+   "ats_type": "detect",
+   "category": "cybersecurity",
+   "note": "SSL certificates and PKI, Scottsdale office with SDRs and AEs."
+  },
+  {
+   "name": "WebPT",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "Physical therapy clinic software, Phoenix HQ. Hires SDRs."
+  },
+  {
+   "name": "Virtuous",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "Nonprofit CRM, Phoenix HQ.",
+   "try": [
+    "virtuoussoftware"
+   ]
+  },
+  {
+   "name": "XpertDox",
+   "ats_type": "detect",
+   "category": "ai",
+   "note": "AI medical coding, Scottsdale."
+  },
+  {
+   "name": "Bishop Fox",
+   "ats_type": "detect",
+   "category": "cybersecurity",
+   "note": "Offensive security firm, Tempe global HQ.",
+   "try": [
+    "bishopfox"
+   ]
+  },
+  {
+   "name": "Kudelski Security",
+   "ats_type": "detect",
+   "category": "cybersecurity",
+   "note": "Cybersecurity services, Phoenix US HQ.",
+   "try": [
+    "kudelskisecurity"
+   ]
+  },
+  {
+   "name": "Lumifi Cyber",
+   "ats_type": "detect",
+   "category": "cybersecurity",
+   "note": "Managed detection and response, Scottsdale HQ.",
+   "try": [
+    "lumifi"
+   ]
+  },
+  {
+   "name": "CampusLogic",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "Student financial aid software, Phoenix."
+  },
+  {
+   "name": "KUBRA",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "Utility customer experience software, Tempe."
+  },
+  {
+   "name": "phoenixNAP",
+   "ats_type": "detect",
+   "category": "cloud_networking",
+   "note": "Data centers and cloud infrastructure, Phoenix.",
+   "try": [
+    "phoenixnap"
+   ]
+  },
+  {
+   "name": "Crexendo",
+   "ats_type": "detect",
+   "category": "cloud_networking",
+   "note": "Cloud phone and UCaaS, Tempe HQ."
+  },
+  {
+   "name": "Cato Networks",
+   "ats_type": "detect",
+   "category": "cybersecurity",
+   "note": "SASE network security, remote SDR team.",
+   "try": [
+    "catonetworks"
+   ]
+  },
+  {
+   "name": "SOCRadar",
+   "ats_type": "detect",
+   "category": "cybersecurity",
+   "note": "Threat intelligence, remote SDR team."
+  },
+  {
+   "name": "Inspectiv",
+   "ats_type": "detect",
+   "category": "cybersecurity",
+   "note": "Bug bounty and pen testing, remote SDRs."
+  },
+  {
+   "name": "Fleetio",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "Fleet maintenance software, remote SDR team."
+  },
+  {
+   "name": "Dragos",
+   "ats_type": "detect",
+   "category": "cybersecurity",
+   "note": "Industrial control system security."
+  },
+  {
+   "name": "Keap",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "Small-business CRM, Chandler HQ."
+  },
+  {
+   "name": "Workiva",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "Reporting software. Posted a Spring 2027 sales development internship."
+  },
+  {
+   "name": "Dalus",
+   "ats_type": "detect",
+   "category": "ai",
+   "note": "AI software for hardware engineering teams (YC). Posts a part-time remote GTM intern."
+  },
+  {
+   "name": "Toast",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "Restaurant software. Has a Phoenix-area sales presence.",
+   "try": [
+    "toast"
+   ]
+  },
+  {
+   "name": "Compliancy Group",
+   "ats_type": "detect",
+   "category": "software",
+   "note": "HIPAA compliance software.",
+   "try": [
+    "compliancygroup"
+   ]
   }
  ]
 }

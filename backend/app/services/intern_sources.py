@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 from ..config import BACKEND_DIR, settings
 from ..models import Company, Job
 from ..util import now, slugify
-from .ats import (RawPosting, fetch_postings, fetch_single, html_to_text, parse_ats_url, parse_azstatejobs_search,
+from .ats import (RawPosting, detect_ats, fetch_postings, fetch_single, html_to_text, parse_ats_url,
+                  parse_azstatejobs_search,
                   parse_jsonld_posting, parse_successfactors_job, parse_successfactors_search, parse_workday_url,
                   smartrecruiters_detail, workday_detail, workday_search)
 from .fetch import FetchBlocked, PoliteFetcher
@@ -31,6 +32,7 @@ from .internships import is_generic_intern, is_intern_title, track_of, where_of
 
 INTERN_FEED = "https://raw.githubusercontent.com/SimplifyJobs/Summer2026-Internships/dev/.github/scripts/listings.json"
 BOARDS_FILE = BACKEND_DIR / "seed" / "intern_boards.json"
+DETECT_CACHE_DAYS = 14  # a company whose board wasn't found is probed again after this long
 WORKDAY_QUERIES = ("intern", "internship", "student")
 FEED_TERMS = {"spring 2027", "winter 2027", "n/a", "fall 2026"}
 WATCHED = ("priority", "strong", "monitor", "edge")
@@ -288,9 +290,35 @@ def _az_state(db: Session, entry: dict, log, stats: dict) -> set[int]:
     return ids
 
 
+def _detected(f: PoliteFetcher, entry: dict) -> tuple[str, str] | None:
+    """Boards listed with "ats_type": "detect" (the company's applicant system isn't known): probe Greenhouse, Lever
+    and Ashby for the company's board once, and remember the answer (a miss is retried after two weeks)."""
+    path = settings.data_dir / "ats-detected.json"
+    try:
+        cache = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    hit = cache.get(entry["name"])
+    if hit and (hit.get("ats_type") or (now().timestamp() - hit.get("at", 0)) < DETECT_CACHE_DAYS * 86400):
+        return (hit["ats_type"], hit["token"]) if hit.get("ats_type") else None
+    found = detect_ats(f, entry["name"], slugify(entry["name"]), entry.get("try"))
+    cache[entry["name"]] = {"ats_type": found[0] if found else None, "token": found[1] if found else None,
+                            "at": now().timestamp()}
+    try:
+        path.write_text(json.dumps(cache, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    return found
+
+
 def scan_board(db: Session, f: PoliteFetcher, entry: dict, log, stats: dict, label: str = "Company job board") -> int:
     kind = entry.get("ats_type")
     try:
+        if kind == "detect":
+            found = _detected(f, entry)
+            if not found:
+                return 0  # its jobs aren't on Greenhouse, Lever or Ashby; outreach still covers it
+            kind, entry = found[0], {**entry, "ats_type": found[0], "token": found[1]}
         if kind == "successfactors":
             return len(_successfactors(db, f, entry, log, stats))
         if kind == "azstatejobs":
@@ -458,7 +486,8 @@ def import_job_sites(db: Session, log, stats: dict) -> int:
             break
     if settings.adzuna_app_id and settings.adzuna_app_key:
         for what in ("cybersecurity intern", "data analyst intern", "network intern", "security intern part time",
-                     "sales intern", "sales development intern"):
+                     "sales intern", "sales development intern", "sdr intern", "bdr intern",
+                     "business development intern", "account executive intern"):
             for where in ("Phoenix", "Arizona"):
                 try:
                     r = httpx.get("https://api.adzuna.com/v1/api/jobs/us/search/1", timeout=30, params={
