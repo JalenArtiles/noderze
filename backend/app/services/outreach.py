@@ -445,8 +445,9 @@ def counts(db: Session) -> dict:
 # ----------------------------------------------------------------------------- a new version of a LinkedIn note
 
 NOTE_STYLE = """You write LinkedIn connection notes for Jalen Artiles, a senior at Arizona State University studying
-Applied Computing (Cybersecurity), looking for a paid, part-time spring 2027 internship in data, security or IT. The
-notes go to recruiters, so be direct about what he wants.
+Applied Computing (Cybersecurity), looking for a paid, part-time spring 2027 internship: mainly a sales internship
+(SDR/BDR, account executive or sales intern) at a tech company, or one in data, security or IT. The notes go to
+recruiters and sales managers, so be direct about what he wants.
 Rules: 200 characters or fewer. Start with "Hi!". Casual and natural, like a real person typed it. No em dashes, no
 buzzwords, no stiff intros such as "ASU cybersecurity senior here". Never invent facts about the company, the person
 or Jalen.
@@ -454,6 +455,9 @@ or Jalen.
   spring internship, then ask plainly whether the company brings on spring interns (name the Arizona city if you know
   it), and end with "Would love to connect either way." Don't ask about the team's day-to-day work; that belongs in the
   follow-up message.
+- Sales (internship field "sales"): say he's studying cybersecurity at ASU and looking for a part-time spring sales
+  internship. To a recruiter, ask whether the company brings on spring sales or SDR interns; to a sales or SDR manager,
+  ask whether their team would ever take on a part-time sales intern. End with "Would love to connect either way."
 - He applied: say he recently applied to the role and wanted to say hello, then ask if there's anything else he can do
   on his end.
 - The listing is closed: say he came across the posting, that he's looking for a spring internship, and ask whether
@@ -470,7 +474,12 @@ def _note_variants(p: Prospect) -> list[str]:
                 f"Hi! I applied to the {job} role at {c} and I'm really excited about it. Anything else I should do on my end? Would love to connect.",
                 f"Hi! I applied to {c}'s {job} role and wanted to reach out. Is there anything else that would help my application?"]
     study = "applied computing" if p.track == "data" else "cybersecurity"
-    area = {"data": "data", "cyber": "security", "network": "networking", "it": "IT"}.get(p.track or "", "data, security or IT")
+    if p.track == "sales" and not p.posting_closed:
+        return [f"Hi! I'm studying cybersecurity at ASU and looking for a part-time spring sales internship. Does {c} ever bring on spring sales interns? Would love to connect either way.",
+                f"Hi! I'm an ASU student looking for a part-time spring sales internship. Would your team ever take on a part-time SDR intern? Would love to connect.",
+                f"Hi! I'm finishing up at ASU and {c} is high on my list for a spring sales internship. Do you ever bring on part-time interns? Would love to connect.",
+                f"Hi! I'm looking for a part-time sales internship this spring while I finish at ASU. Is {c} bringing on any sales interns? Would love to connect either way."]
+    area = {"data": "data", "cyber": "security", "network": "networking", "it": "IT", "sales": "sales"}.get(p.track or "", "data, security or IT")
     if p.posting_closed:
         return [f"Hi! I came across an internship posting at {c}. I'm studying {study} at ASU and looking for a spring internship. Any chance more spots open up?",
                 f"Hi! I saw {c} was hiring interns recently. I'm studying {study} at ASU and hoping to find a spring internship. Any more openings coming up?"]
@@ -494,7 +503,7 @@ def new_note(p: Prospect, hint: str | None = None) -> str:
     from .llm import llm
     hint = (hint or "").strip()
     if llm.available:
-        facts = (f"Company: {p.company_name}\nWhy this company: {p.why or 'n/a'}\n"
+        facts = (f"Company: {p.company_name}\nInternship field: {p.track or 'n/a'}\nContact: {p.title or 'n/a'}\nWhy this company: {p.why or 'n/a'}\n"
                  f"He applied to: {p.job_title + ' (yes, he applied)' if p.kind == 'applied' and p.job_title else 'no'}\n"
                  f"Current note (write something different): {p.note or 'none'}\n"
                  + (f"What Jalen wants this time: {hint}\n" if hint else ""))
